@@ -737,3 +737,82 @@ export async function savePracticeSessionLog(
   }
 }
 
+// --- Full 320-Test IELTS Generated Bank & Resumable Progress ---
+export interface StoredGeneratedTest {
+  id: string;
+  userId: string;
+  module: 'listening' | 'reading' | 'writing' | 'speaking';
+  title: string;
+  topic: string;
+  bandTier: string;
+  questionCount: number;
+  status: 'ready';
+  payload: unknown;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchUserGeneratedTests(uid: string): Promise<StoredGeneratedTest[]> {
+  try {
+    const snap = await getDocs(query(collection(db, `users/${uid}/generatedTests`), limit(350)));
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StoredGeneratedTest, 'id'>) }));
+  } catch {
+    return [];
+  }
+}
+
+export async function saveUserGeneratedTest(
+  uid: string,
+  test: Omit<StoredGeneratedTest, 'userId' | 'createdAt' | 'updatedAt'>
+): Promise<void> {
+  const id = sanitizeId(test.id);
+  const now = new Date().toISOString();
+  await setDoc(doc(db, 'users', uid, 'generatedTests', id), {
+    ...test,
+    id,
+    userId: uid,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+export interface StoredTestProgress {
+  testId: string;
+  userId: string;
+  module: 'listening' | 'reading' | 'writing' | 'speaking';
+  title: string;
+  answers: Record<string, string>;
+  elapsedSec: number;
+  submitted: boolean;
+  rawScore?: number;
+  estimatedBand?: number;
+  updatedAt: string;
+}
+
+export async function fetchUserTestProgress(uid: string): Promise<StoredTestProgress[]> {
+  try {
+    const snap = await getDocs(query(collection(db, `users/${uid}/testProgress`), limit(200)));
+    return snap.docs.map((d) => d.data() as StoredTestProgress);
+  } catch {
+    return [];
+  }
+}
+
+export async function saveUserTestProgress(
+  uid: string,
+  progress: Omit<StoredTestProgress, 'userId' | 'updatedAt'>
+): Promise<void> {
+  const id = sanitizeId(progress.testId);
+  try {
+    await setDoc(doc(db, 'users', uid, 'testProgress', id), {
+      ...progress,
+      testId: id,
+      userId: uid,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch {
+    // Non-fatal auto-save
+  }
+}
+
+

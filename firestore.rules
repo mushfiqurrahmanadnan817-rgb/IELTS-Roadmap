@@ -238,6 +238,24 @@ service cloud.firestore {
         allow delete: if isAdmin() && isValidId(logId);
       }
 
+      match /generatedTests/{testId} {
+        allow get: if isValidId(userId) && isValidId(testId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId) && isValidId(testId) && isOwner(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.module in ['listening', 'reading', 'writing', 'speaking'];
+        allow delete: if isAdmin() && isValidId(testId);
+      }
+
+      match /testProgress/{testId} {
+        allow get: if isValidId(userId) && isValidId(testId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId) && isValidId(testId) && isOwner(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.module in ['listening', 'reading', 'writing', 'speaking'];
+        allow delete: if isValidId(userId) && isValidId(testId) && (isOwner(userId) || isAdmin());
+      }
+
       match /notifications/{notifId} {
         allow get: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin());
         allow list: if isOwner(userId) || isAdmin();
@@ -337,6 +355,16 @@ service cloud.firestore {
       allow list: if isAdmin() || (isVerified() && resource.data.published == true);
       allow create, update: if isAdmin() && isValidId(itemId) && isValidModelAnswer(request.resource.data);
       allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // --- Full IELTS Practice Tests (80x4 catalog persisted & admin-published) ---
+    match /ieltsTests/{testId} {
+      allow get: if isValidId(testId) && (isAdmin() || (isVerified() && resource.data.published == true));
+      allow list: if isAdmin() || (isVerified() && resource.data.published == true);
+      allow create, update: if isAdmin() && isValidId(testId)
+        && request.resource.data.module in ['listening', 'reading', 'writing', 'speaking']
+        && request.resource.data.published is bool;
+      allow delete: if isAdmin() && isValidId(testId);
     }
 
     // --- Shared Dictionary Cache ---

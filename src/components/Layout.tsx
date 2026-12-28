@@ -66,6 +66,7 @@ const NAV_GROUPS: Array<{ title?: string; items: NavItem[] }> = [
     title: 'IELTS Practice',
     items: [
       { id: 'cambridge-finder', label: 'Cambridge Finder', icon: FileSearch },
+      { id: 'test-bank', label: '80×4 Test Bank', icon: Layers },
       { id: 'reading', label: 'Reading', icon: BookMarked },
       { id: 'listening', label: 'Listening', icon: Headphones },
       { id: 'writing', label: 'Writing', icon: PenTool },
@@ -105,6 +106,7 @@ const ROUTE_TITLES: Record<RouteId, string> = {
   circle: 'Roadmap Circle',
   homework: 'Homework',
   'cambridge-finder': 'Cambridge Finder',
+  'test-bank': '80×4 Official Test Bank',
   reading: 'Reading Practice',
   listening: 'Listening Practice',
   writing: 'Writing Studio',

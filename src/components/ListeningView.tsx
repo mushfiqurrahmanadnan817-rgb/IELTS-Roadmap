@@ -9,6 +9,7 @@ import {
   Play,
   Shuffle,
   Sparkles,
+  Volume2,
   XCircle,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
@@ -16,7 +17,16 @@ import { LISTENING_SETS } from '../data/content';
 import { CEFR_ORDER, EXTENDED_LISTENING_SETS } from '../data/englishEcosystem';
 import { MASSIVE_LISTENING_SETS } from '../data/massivePracticeBank';
 import { explainClueApi, generatePracticeSetApi } from '../services/ai';
+import { ListeningMapSvg } from './ListeningMapSvg';
 import type { CefrLevel, ListeningAccent, ListeningSet, PracticeQuestion } from '../types/ielts';
+
+const DICTATION_SENTENCES = [
+  { text: 'The new botanical wing opens next Thursday at quarter past nine.', hint: 'Opening time & day' },
+  { text: 'Students should submit their revised bibliography before Friday afternoon.', hint: 'Academic deadline' },
+  { text: 'Urban green corridors significantly mitigate summer heat island effects.', hint: 'Band 8 academic sentence' },
+  { text: 'Please leave your student identity card at the reception desk on arrival.', hint: 'Section 1 instruction' },
+  { text: 'Renewable microgrids reduce transmission losses across remote coastal villages.', hint: 'Section 4 lecture' },
+];
 
 const ACCENT_LABELS: Record<ListeningAccent, string> = {
   'en-GB': 'British (UK)',
@@ -39,6 +49,11 @@ export function ListeningView() {
     addMistakes,
   } = useStore();
   const [cefr, setCefr] = useState<'All' | CefrLevel>('All');
+  const [labMode, setLabMode] = useState<'tests' | 'dictation' | 'map'>('tests');
+  const [dictIdx, setDictIdx] = useState(0);
+  const [dictInput, setDictInput] = useState('');
+  const [dictChecked, setDictChecked] = useState(false);
+  const [slowTurtle, setSlowTurtle] = useState(false);
   const [trackOnly, setTrackOnly] = useState<boolean>(true);
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const [generatedSets, setGeneratedSets] = useState<ListeningSet[]>([]);
@@ -595,6 +610,148 @@ export function ListeningView() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1 p-1 glass-control rounded-xl">
+          {([
+            { id: 'tests' as const, label: 'Practice Tests' },
+            { id: 'dictation' as const, label: 'Dictation Lab' },
+            { id: 'map' as const, label: 'Map Labelling' },
+          ]).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setLabMode(tab.id)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
+                labMode === tab.id ? 'bg-[#0284C7] text-white' : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {labMode === 'dictation' && (() => {
+        const cur = DICTATION_SENTENCES[dictIdx % DICTATION_SENTENCES.length];
+        const targetWords = cur.text.replace(/[.,]/g, '').toLowerCase().split(/\s+/);
+        const userWords = dictInput.replace(/[.,]/g, '').toLowerCase().trim().split(/\s+/).filter(Boolean);
+        const playDict = () => {
+          if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(cur.text);
+          u.lang = accent;
+          u.rate = slowTurtle ? 0.68 : 0.96;
+          window.speechSynthesis.speak(u);
+        };
+        return (
+          <div className="glass-panel-strong rounded-2xl p-6 sm:p-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-editorial text-2xl text-[var(--text-primary)]">Dictation Practice</h2>
+                <p className="text-xs text-[var(--text-muted)]">Hint: {cur.hint} · Sentence {dictIdx + 1}/{DICTATION_SENTENCES.length}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setSlowTurtle((v) => !v)}
+                  className={`px-3 py-1.5 rounded-lg text-xs cursor-pointer ${
+                    slowTurtle ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 font-medium' : 'glass-control'
+                  }`}
+                >
+                  {slowTurtle ? '0.7x Slow' : '1.0x Normal'}
+                </button>
+                <button
+                  onClick={playDict}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-medium cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4" /> Play Audio
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 h-12 px-3 rounded-xl bg-emerald-500/10">
+              {Array.from({ length: 42 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="flex-1 rounded-full bg-emerald-500/60"
+                  style={{ height: `${22 + ((i * 19) % 66)}%` }}
+                />
+              ))}
+            </div>
+
+            <input
+              type="text"
+              value={dictInput}
+              onChange={(e) => setDictInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) playDict();
+                else if (e.key === 'Enter') setDictChecked(true);
+              }}
+              placeholder="Type exactly what the speaker says… (Ctrl+Enter to replay)"
+              className="glass-input w-full px-4 py-3 rounded-xl text-sm"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-[var(--text-muted)]">Press Enter to check · Ctrl+Enter to replay</span>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => {
+                    setDictIdx((i) => (i + 1) % DICTATION_SENTENCES.length);
+                    setDictInput('');
+                    setDictChecked(false);
+                  }}
+                  className="px-4 py-2 rounded-xl glass-control text-xs font-medium cursor-pointer"
+                >
+                  Skip / Next
+                </button>
+                <button
+                  onClick={() => setDictChecked(true)}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-medium cursor-pointer"
+                >
+                  Check Answer
+                </button>
+              </div>
+            </div>
+
+            {dictChecked && (
+              <div className="pt-4 border-t border-[var(--glass-border-subtle)] space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {targetWords.map((w, i) => {
+                    const matched = userWords[i] === w;
+                    return (
+                      <span
+                        key={i}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-mono ${
+                          matched
+                            ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {w} {matched ? '✓' : '✗'}
+                      </span>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-[var(--text-secondary)]">Correct sentence: “{cur.text}”</p>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {labMode === 'map' && (
+        <div className="glass-panel-strong rounded-2xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-editorial text-2xl text-[var(--text-primary)]">Section 2 Map / Plan Labelling</h2>
+              <p className="text-xs text-[var(--text-muted)]">Practice directional vocabulary (opposite, adjacent to, north-east corner). Full generated map tests live inside 80×4 Test Bank.</p>
+            </div>
+          </div>
+          <ListeningMapSvg />
+        </div>
+      )}
+
+      {labMode === 'tests' && (
+      <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 p-1 glass-control rounded-xl">
           <button
             onClick={() => {
               setActiveTrack('track-a');
@@ -678,6 +835,8 @@ export function ListeningView() {
           </button>
         ))}
       </div>
+      </>
+      )}
     </div>
   );
 }

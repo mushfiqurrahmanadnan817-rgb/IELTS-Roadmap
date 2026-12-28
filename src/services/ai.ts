@@ -186,3 +186,141 @@ export function generatePracticeSetApi(payload: {
 }) {
   return postJson<GeneratedPracticeSetResponse>('/api/ai/generate-practice', payload);
 }
+
+export interface PronunciationCoachResult {
+  accuracy: number;
+  fluency: number;
+  completeness: number;
+  clarity: number;
+  words: Array<{
+    word: string;
+    status: 'correct' | 'close' | 'missed';
+    ipa: string;
+    tip?: string;
+  }>;
+  stressTip: string;
+  intonationTip: string;
+  summaryBangla: string;
+}
+
+export function coachPronunciationApi(payload: {
+  targetSentence: string;
+  spokenTranscript: string;
+  accent?: 'en-GB' | 'en-US' | 'en-AU';
+}) {
+  return postJson<PronunciationCoachResult>('/api/ai/coach-pronunciation', payload);
+}
+
+export interface SpeakingFollowupResult {
+  examinerReaction: string;
+  followUpQuestion: string;
+  band8Tip: string;
+  tipBangla: string;
+}
+
+export function speakingFollowupApi(payload: {
+  part: string;
+  topic: string;
+  lastQuestion: string;
+  userAnswer: string;
+}) {
+  return postJson<SpeakingFollowupResult>('/api/ai/speaking-followup', payload);
+}
+
+export interface FullListeningSectionResult {
+  testId: string;
+  sectionIndex: number;
+  sectionTitle: string;
+  transcript: Array<{ speaker: string; time: string; text: string; isClue?: boolean }>;
+  mapLandmarks?: Array<{ letter: string; label: string }>;
+  questions: Array<{
+    id: string;
+    sectionIndex: number;
+    prompt: string;
+    type: string;
+    options?: string[];
+    answer: string;
+    clueQuote: string;
+    explanation: string;
+    explanationBangla: string;
+  }>;
+}
+
+export interface FullReadingPassageResult {
+  testId: string;
+  passageIndex: number;
+  passageTitle: string;
+  paragraphs: string[];
+  vocabNotes?: Array<{ word: string; bangla: string; meaning: string }>;
+  questions: Array<{
+    id: string;
+    passageIndex: number;
+    prompt: string;
+    type: string;
+    options?: string[];
+    answer: string;
+    clueQuote: string;
+    explanation: string;
+    explanationBangla: string;
+  }>;
+}
+
+export interface FullWritingTestResult {
+  testId: string;
+  title: string;
+  topic: string;
+  bandTier: string;
+  task1: {
+    chartType: string;
+    prompt: string;
+    unit?: string;
+    labels: string[];
+    series: Array<{ name: string; values: number[] }>;
+    sampleBand7: string;
+    sampleBand8: string;
+    sampleBand9: string;
+    tipsBangla: string;
+  };
+  task2: {
+    essayType: string;
+    prompt: string;
+    sampleBand7: string;
+    sampleBand8: string;
+    sampleBand9: string;
+    tipsBangla: string;
+  };
+}
+
+export interface FullSpeakingTestResult {
+  testId: string;
+  title: string;
+  topic: string;
+  bandTier: string;
+  part1: Array<{ question: string; sampleBand8: string; tipBangla: string }>;
+  part2: {
+    cueCardTitle: string;
+    bullets: string[];
+    followUps: string[];
+    sampleBand8: string;
+    sampleBand9: string;
+    tipBangla: string;
+  };
+  part3: Array<{ question: string; sampleBand8: string; sampleBand9: string; tipBangla: string }>;
+}
+
+export function generateFullTestSectionApi<T>(payload: {
+  module: 'listening' | 'reading' | 'writing' | 'speaking';
+  testId: string;
+  title: string;
+  topic: string;
+  bandTier: string;
+  accent?: 'en-GB' | 'en-US' | 'en-AU';
+  sectionIndex?: number;
+  passageIndex?: number;
+  chartType?: string;
+  essayType?: string;
+  hasMap?: boolean;
+}) {
+  return postJson<T>('/api/ai/generate-full-test', payload);
+}
+

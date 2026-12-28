@@ -866,6 +866,458 @@ app.post('/api/ai/generate-practice', async (req: Request, res: Response) => {
   }
 });
 
+app.post('/api/ai/coach-pronunciation', async (req: Request, res: Response) => {
+  try {
+    const { targetSentence, spokenTranscript, accent } = req.body as {
+      targetSentence?: string;
+      spokenTranscript?: string;
+      accent?: string;
+    };
+    if (!targetSentence || !targetSentence.trim()) {
+      return res.status(400).json({ error: 'Target sentence is required.' });
+    }
+    const spoken = (spokenTranscript || '').trim();
+    if (!spoken) {
+      return res.status(400).json({ error: 'Please record or enter what you said first.' });
+    }
+
+    const interaction = await ai.interactions.create({
+      model: MODEL,
+      system_instruction:
+        'You are an expert English Pronunciation & Intonation Coach for Bengali-speaking IELTS learners. Compare the target sentence against the recognized spoken transcript strictly and fairly. Return word-level status (correct, close, or missed), IPA, realistic 0-100 scores for accuracy/fluency/completeness/clarity, stress/intonation notes, and helpful Bengali phonetic advice. Never inflate scores if words were missed.',
+      input: `Accent target: ${accent || 'en-GB'}\nTarget sentence: "${targetSentence.trim()}"\nUser spoken transcript: "${spoken}"`,
+      generation_config: { thinking_level: 'minimal' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            accuracy: { type: 'number' },
+            fluency: { type: 'number' },
+            completeness: { type: 'number' },
+            clarity: { type: 'number' },
+            words: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  word: { type: 'string' },
+                  status: { type: 'string', enum: ['correct', 'close', 'missed'] },
+                  ipa: { type: 'string' },
+                  tip: { type: 'string' },
+                },
+                required: ['word', 'status', 'ipa'],
+              },
+            },
+            stressTip: { type: 'string' },
+            intonationTip: { type: 'string' },
+            summaryBangla: { type: 'string' },
+          },
+          required: ['accuracy', 'fluency', 'completeness', 'clarity', 'words', 'stressTip', 'intonationTip', 'summaryBangla'],
+        },
+      },
+    });
+
+    const parsed = parseJsonResponse<Record<string, unknown>>(
+      interaction.output_text,
+      'Empty pronunciation coaching response.'
+    );
+    return res.json(parsed);
+  } catch (err) {
+    return handleApiError(res, err, 'coach-pronunciation');
+  }
+});
+
+app.post('/api/ai/speaking-followup', async (req: Request, res: Response) => {
+  try {
+    const { part, topic, lastQuestion, userAnswer } = req.body as {
+      part?: string;
+      topic?: string;
+      lastQuestion?: string;
+      userAnswer?: string;
+    };
+    if (!userAnswer || userAnswer.trim().length < 5) {
+      return res.status(400).json({ error: 'Please share a brief spoken or typed answer first.' });
+    }
+
+    const interaction = await ai.interactions.create({
+      model: MODEL,
+      system_instruction:
+        'You are a natural, calm official IELTS Speaking Examiner. Ask one realistic follow-up question directly reacting to what the candidate actually said. Also provide a short encouraging Bengali hint on how to extend the answer toward Band 8+.',
+      input: `IELTS Speaking ${part || 'Part 1'} | Topic: ${topic || 'Everyday life'}\nExaminer asked: "${lastQuestion || ''}"\nCandidate replied: "${userAnswer.trim()}"`,
+      generation_config: { thinking_level: 'minimal' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            examinerReaction: { type: 'string' },
+            followUpQuestion: { type: 'string' },
+            band8Tip: { type: 'string' },
+            tipBangla: { type: 'string' },
+          },
+          required: ['examinerReaction', 'followUpQuestion', 'band8Tip', 'tipBangla'],
+        },
+      },
+    });
+
+    const parsed = parseJsonResponse<Record<string, unknown>>(
+      interaction.output_text,
+      'Empty examiner follow-up response.'
+    );
+    return res.json(parsed);
+  } catch (err) {
+    return handleApiError(res, err, 'speaking-followup');
+  }
+});
+
+app.post('/api/ai/generate-full-test', async (req: Request, res: Response) => {
+  try {
+    const {
+      module,
+      testId,
+      title,
+      topic,
+      bandTier,
+      accent,
+      sectionIndex,
+      passageIndex,
+      chartType,
+      essayType,
+      hasMap,
+    } = req.body as {
+      module?: 'listening' | 'reading' | 'writing' | 'speaking';
+      testId?: string;
+      title?: string;
+      topic?: string;
+      bandTier?: string;
+      accent?: 'en-GB' | 'en-US' | 'en-AU';
+      sectionIndex?: number;
+      passageIndex?: number;
+      chartType?: string;
+      essayType?: string;
+      hasMap?: boolean;
+    };
+
+    if (!module || !title) {
+      return res.status(400).json({ error: 'Module and test title are required.' });
+    }
+
+    if (module === 'listening') {
+      const sec = Math.min(4, Math.max(1, Number(sectionIndex) || 1));
+      const secDesc =
+        sec === 1
+          ? 'Section 1: everyday transactional dialogue (form/booking/service enquiry, 2 speakers)'
+          : sec === 2
+          ? 'Section 2: community monologue or facility tour'
+          : sec === 3
+          ? 'Section 3: academic discussion among 2–3 students/tutor'
+          : 'Section 4: university lecture monologue on an academic topic';
+
+      const interaction = await ai.interactions.create({
+        model: MODEL,
+        system_instruction:
+          'You are an official IELTS Listening test author. Generate authentic, non-generic content with distractors, paraphrases, exact answer keys, passage evidence quotes, and concise Bengali explanations for Bangladeshi learners.',
+        input: `Test: "${title}" | Topic: ${topic || 'General'} | Target: ${bandTier || 'Band 6–7'} | Accent: ${accent || 'en-GB'} | ${secDesc}.
+Generate exactly 8 distinct IELTS Listening questions for this section (${hasMap && sec === 2 ? 'include 3 Map Labelling questions matching landmarks A-F' : 'mix Multiple Choice, Form/Note/Sentence Completion, Matching, and Short Answer'}).
+Include a realistic 6–8 line multi-speaker transcript that contains every answer and distractor. Keep explanations concise and accurate.`,
+        generation_config: { thinking_level: 'minimal' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              sectionTitle: { type: 'string' },
+              transcript: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    speaker: { type: 'string' },
+                    time: { type: 'string' },
+                    text: { type: 'string' },
+                    isClue: { type: 'boolean' },
+                  },
+                  required: ['speaker', 'time', 'text'],
+                },
+              },
+              mapLandmarks: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    letter: { type: 'string' },
+                    label: { type: 'string' },
+                  },
+                  required: ['letter', 'label'],
+                },
+              },
+              questions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    prompt: { type: 'string' },
+                    type: { type: 'string' },
+                    options: { type: 'array', items: { type: 'string' } },
+                    answer: { type: 'string' },
+                    clueQuote: { type: 'string' },
+                    explanation: { type: 'string' },
+                    explanationBangla: { type: 'string' },
+                  },
+                  required: ['prompt', 'type', 'answer', 'clueQuote', 'explanation', 'explanationBangla'],
+                },
+              },
+            },
+            required: ['sectionTitle', 'transcript', 'questions'],
+          },
+        },
+      });
+      const parsed = parseJsonResponse<{
+        sectionTitle: string;
+        transcript: Array<{ speaker: string; time: string; text: string; isClue?: boolean }>;
+        mapLandmarks?: Array<{ letter: string; label: string }>;
+        questions: Array<Record<string, unknown>>;
+      }>(interaction.output_text, 'Empty listening section response.');
+
+      return res.json({
+        testId: testId || `lis_${Date.now()}`,
+        sectionIndex: sec,
+        sectionTitle: parsed.sectionTitle,
+        transcript: parsed.transcript,
+        mapLandmarks: parsed.mapLandmarks || [],
+        questions: (parsed.questions || []).map((q, i) => ({
+          id: `${testId || 'lis'}_s${sec}_q${i + 1}`,
+          sectionIndex: sec,
+          prompt: String(q.prompt || ''),
+          type: String(q.type || 'Multiple Choice'),
+          options: Array.isArray(q.options) ? q.options.map(String) : undefined,
+          answer: String(q.answer || ''),
+          clueQuote: String(q.clueQuote || ''),
+          explanation: String(q.explanation || ''),
+          explanationBangla: String(q.explanationBangla || ''),
+        })),
+      });
+    }
+
+    if (module === 'reading') {
+      const pIdx = Math.min(3, Math.max(1, Number(passageIndex) || 1));
+      const qCount = pIdx === 3 ? 14 : 13;
+      const interaction = await ai.interactions.create({
+        model: MODEL,
+        system_instruction:
+          'You are an official IELTS Academic Reading test author. Write crisp, authentic academic prose (4 substantial paragraphs labeled A–D) and realistic IELTS questions with exact evidence quotes and Bengali explanations.',
+        input: `Test: "${title}" | Overall Topic: ${topic || 'Academic'} | Difficulty: ${bandTier || 'Band 6–7'} | Passage ${pIdx} of 3 (${pIdx === 1 ? 'accessible academic' : pIdx === 2 ? 'analytical upper-intermediate' : 'dense C1-C2 discursive argument'}).
+Write 4 distinct paragraphs (A, B, C, D) and exactly ${qCount} questions mixing True/False/Not Given, Yes/No/Not Given, Multiple Choice, Matching Headings, Sentence Completion, Summary Completion, and Short Answer. Ensure every answer is strictly verifiable from the passage.`,
+        generation_config: { thinking_level: 'minimal' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              passageTitle: { type: 'string' },
+              paragraphs: { type: 'array', items: { type: 'string' } },
+              vocabNotes: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    word: { type: 'string' },
+                    bangla: { type: 'string' },
+                    meaning: { type: 'string' },
+                  },
+                  required: ['word', 'bangla', 'meaning'],
+                },
+              },
+              questions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    prompt: { type: 'string' },
+                    type: { type: 'string' },
+                    options: { type: 'array', items: { type: 'string' } },
+                    answer: { type: 'string' },
+                    clueQuote: { type: 'string' },
+                    explanation: { type: 'string' },
+                    explanationBangla: { type: 'string' },
+                  },
+                  required: ['prompt', 'type', 'answer', 'clueQuote', 'explanation', 'explanationBangla'],
+                },
+              },
+            },
+            required: ['passageTitle', 'paragraphs', 'questions'],
+          },
+        },
+      });
+      const parsed = parseJsonResponse<{
+        passageTitle: string;
+        paragraphs: string[];
+        vocabNotes?: Array<{ word: string; bangla: string; meaning: string }>;
+        questions: Array<Record<string, unknown>>;
+      }>(interaction.output_text, 'Empty reading passage response.');
+
+      return res.json({
+        testId: testId || `rea_${Date.now()}`,
+        passageIndex: pIdx,
+        passageTitle: parsed.passageTitle,
+        paragraphs: parsed.paragraphs || [],
+        vocabNotes: parsed.vocabNotes || [],
+        questions: (parsed.questions || []).map((q, i) => ({
+          id: `${testId || 'rea'}_p${pIdx}_q${i + 1}`,
+          passageIndex: pIdx,
+          prompt: String(q.prompt || ''),
+          type: String(q.type || 'Multiple Choice'),
+          options: Array.isArray(q.options) ? q.options.map(String) : undefined,
+          answer: String(q.answer || ''),
+          clueQuote: String(q.clueQuote || ''),
+          explanation: String(q.explanation || ''),
+          explanationBangla: String(q.explanationBangla || ''),
+        })),
+      });
+    }
+
+    if (module === 'writing') {
+      const interaction = await ai.interactions.create({
+        model: MODEL,
+        system_instruction:
+          'You are a senior IELTS Academic Writing examiner & author. Create realistic Task 1 (with structured numeric series so the UI can draw an authentic SVG chart) + Task 2 prompts, plus distinct Band 7, Band 8, and Band 9 sample responses (concise high-quality model essays) and practical Bengali improvement tips.',
+        input: `Test: "${title}" | Topic: ${topic || 'Global Issues'} | Target: ${bandTier || 'Band 7–8'} | Task 1 Format: ${chartType || 'Bar Chart'} | Task 2 Format: ${essayType || 'Opinion'}.`,
+        generation_config: { thinking_level: 'minimal' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              task1: {
+                type: 'object',
+                properties: {
+                  chartType: { type: 'string' },
+                  prompt: { type: 'string' },
+                  unit: { type: 'string' },
+                  labels: { type: 'array', items: { type: 'string' } },
+                  series: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        name: { type: 'string' },
+                        values: { type: 'array', items: { type: 'number' } },
+                      },
+                      required: ['name', 'values'],
+                    },
+                  },
+                  sampleBand7: { type: 'string' },
+                  sampleBand8: { type: 'string' },
+                  sampleBand9: { type: 'string' },
+                  tipsBangla: { type: 'string' },
+                },
+                required: ['chartType', 'prompt', 'labels', 'series', 'sampleBand7', 'sampleBand8', 'sampleBand9', 'tipsBangla'],
+              },
+              task2: {
+                type: 'object',
+                properties: {
+                  essayType: { type: 'string' },
+                  prompt: { type: 'string' },
+                  sampleBand7: { type: 'string' },
+                  sampleBand8: { type: 'string' },
+                  sampleBand9: { type: 'string' },
+                  tipsBangla: { type: 'string' },
+                },
+                required: ['essayType', 'prompt', 'sampleBand7', 'sampleBand8', 'sampleBand9', 'tipsBangla'],
+              },
+            },
+            required: ['task1', 'task2'],
+          },
+        },
+      });
+      const parsed = parseJsonResponse<Record<string, unknown>>(
+        interaction.output_text,
+        'Empty writing full test response.'
+      );
+      return res.json({ testId: testId || `wri_${Date.now()}`, title, topic, bandTier, ...parsed });
+    }
+
+    // Speaking full mock (Parts 1, 2, 3)
+    const interaction = await ai.interactions.create({
+      model: MODEL,
+      system_instruction:
+        'You are an official IELTS Speaking Examiner creating a complete 3-part Speaking mock test with realistic Band 8 and Band 9 sample answers and concise Bengali tips.',
+      input: `Test: "${title}" | Theme: ${topic || 'Daily Life & Society'} | Target: ${bandTier || 'Band 7–8'}.
+Generate:
+- part1: 5 natural everyday interview questions connected loosely to the theme, plus sample Band 8 answers.
+- part2: 1 complete cue card with 4 bullet points, 2 follow-up prompts, plus unique Band 8 and Band 9 monologues.
+- part3: 5 abstract analytical discussion questions tied to Part 2, plus unique Band 8 & Band 9 sample responses.`,
+      generation_config: { thinking_level: 'minimal' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            part1: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  question: { type: 'string' },
+                  sampleBand8: { type: 'string' },
+                  tipBangla: { type: 'string' },
+                },
+                required: ['question', 'sampleBand8', 'tipBangla'],
+              },
+            },
+            part2: {
+              type: 'object',
+              properties: {
+                cueCardTitle: { type: 'string' },
+                bullets: { type: 'array', items: { type: 'string' } },
+                followUps: { type: 'array', items: { type: 'string' } },
+                sampleBand8: { type: 'string' },
+                sampleBand9: { type: 'string' },
+                tipBangla: { type: 'string' },
+              },
+              required: ['cueCardTitle', 'bullets', 'followUps', 'sampleBand8', 'sampleBand9', 'tipBangla'],
+            },
+            part3: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  question: { type: 'string' },
+                  sampleBand8: { type: 'string' },
+                  sampleBand9: { type: 'string' },
+                  tipBangla: { type: 'string' },
+                },
+                required: ['question', 'sampleBand8', 'sampleBand9', 'tipBangla'],
+              },
+            },
+          },
+          required: ['part1', 'part2', 'part3'],
+        },
+      },
+    });
+    const parsed = parseJsonResponse<Record<string, unknown>>(
+      interaction.output_text,
+      'Empty speaking full test response.'
+    );
+    return res.json({ testId: testId || `spk_${Date.now()}`, title, topic, bandTier, ...parsed });
+  } catch (err) {
+    return handleApiError(res, err, 'generate-full-test');
+  }
+});
+
 // Always return JSON for unknown /api/* routes (never SPA HTML)
 app.all('/api/*', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'API endpoint not found.' });

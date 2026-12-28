@@ -1,8 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Mic, MicOff, Square } from 'lucide-react';
+import {
+  ChevronRight,
+  Loader2,
+  MessageSquare,
+  Mic,
+  Square,
+  Timer,
+} from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { SPEAKING_PROMPT_BANK, type SpeakingPromptItem } from '../data/massivePracticeBank';
-import { evaluateSpeakingApi } from '../services/ai';
+import {
+  evaluateSpeakingApi,
+  speakingFollowupApi,
+  type SpeakingFollowupResult,
+} from '../services/ai';
 import type { CefrLevel, SpeakingEvaluation } from '../types/ielts';
 
 const SPEAKING_TABS: Array<SpeakingPromptItem['part']> = [
@@ -33,7 +44,13 @@ export function SpeakingView() {
   const [transcript, setTranscript] = useState('');
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  const [waveTick, setWaveTick] = useState(0);
+  const [prepMode, setPrepMode] = useState<'idle' | 'prep' | 'speak'>('idle');
+  const [prepSec, setPrepSec] = useState(60);
+
   const [loading, setLoading] = useState(false);
+  const [followLoading, setFollowLoading] = useState(false);
+  const [followup, setFollowup] = useState<SpeakingFollowupResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SpeakingEvaluation | null>(
     state.speakingSubmissions[0]?.evaluation ?? null
@@ -42,9 +59,26 @@ export function SpeakingView() {
 
   useEffect(() => {
     if (!recording) return;
-    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
+    const t = setInterval(() => {
+      setSeconds((s) => s + 1);
+      setWaveTick((w) => w + 1);
+    }, 200);
     return () => clearInterval(t);
   }, [recording]);
+
+  useEffect(() => {
+    if (prepMode !== 'prep') return;
+    const t = setInterval(() => {
+      setPrepSec((s) => {
+        if (s <= 1) {
+          setPrepMode('idle');
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [prepMode]);
 
   const promptsForTab = useMemo(() => {
     return SPEAKING_PROMPT_BANK.filter((p) => {
@@ -75,7 +109,7 @@ export function SpeakingView() {
     };
     const RecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!RecCtor) {
-      setError('Live microphone transcription is not available in this browser. You can type or paste your spoken answer below.');
+      setError('Live microphone transcription is not available in this browser. Type or paste your spoken answer below to evaluate.');
       return;
     }
 
@@ -104,12 +138,17 @@ export function SpeakingView() {
     setLoading(true);
     try {
       const apiPart: 'Part 1' | 'Part 2' | 'Part 3' =
-        activeItem.part === 'Part 2' ? 'Part 2' : activeItem.part === 'Part 3' || activeItem.part === 'Academic Discussion' ? 'Part 3' : 'Part 1';
+        activeItem.part === 'Part 2'
+          ? 'Part 2'
+          : activeItem.part === 'Part 3' || activeItem.part === 'Academic Discussion'
+          ? 'Part 3'
+          : 'Part 1';
+      const elapsedSec = Math.max(15, Math.floor(seconds / 5));
       const ev = await evaluateSpeakingApi({
         part: apiPart,
         question: activeItem.prompt,
         transcript,
-        durationSec: Math.max(15, seconds),
+        durationSec: elapsedSec,
       });
       setResult(ev);
       addSpeakingSubmission({
@@ -117,7 +156,7 @@ export function SpeakingView() {
         part: apiPart,
         question: activeItem.prompt,
         transcript,
-        durationSec: Math.max(15, seconds),
+        durationSec: elapsedSec,
         createdAt: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
         evaluation: ev,
       });
@@ -128,38 +167,37 @@ export function SpeakingView() {
     }
   };
 
+  const handleFollowUp = async () => {
+    if (!transcript.trim()) return;
+    setFollowLoading(true);
+    setError(null);
+    try {
+      const res = await speakingFollowupApi({
+        part: activeItem.part,
+        topic: activeItem.topic,
+        lastQuestion: activeItem.prompt,
+        userAnswer: transcript,
+      });
+      setFollowup(res);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to fetch examiner follow-up.');
+    } finally {
+      setFollowLoading(false);
+    }
+  };
+
+  const displaySec = Math.floor(seconds / 5);
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-7">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[var(--glass-border-subtle)]">
         <div>
-          <h1 className="font-editorial text-[clamp(2rem,3.4vw,2.9rem)] leading-[1.1] text-[#1E2320] dark:text-slate-100">
-            Speaking <span className="italic font-normal text-[#7B5B8A] dark:text-violet-400">Studio.</span>
+          <h1 className="font-editorial text-[clamp(2rem,3.4vw,2.8rem)] leading-[1.1] text-[var(--text-primary)]">
+            AI Speaking <span className="italic font-normal text-[#A78BFA]">Partner.</span>
           </h1>
-          <p className="text-sm text-[#525854] dark:text-slate-300 mt-1.5">
-            {SPEAKING_PROMPT_BANK.length} prompts covering IELTS Parts 1–3, Daily English, Job Interviews, and Academic Discussions.
+          <p className="text-sm text-[var(--text-secondary)] mt-1.5">
+            {SPEAKING_PROMPT_BANK.length} prompts across Parts 1–3 with examiner dialogue, live waveform capture, follow-ups &amp; 4-criteria feedback.
           </p>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 glass-control rounded-xl overflow-x-auto max-w-full">
-          {SPEAKING_TABS.map((p) => (
-            <button
-              key={p}
-              onClick={() => {
-                setPartTab(p);
-                setCefrFilter('All');
-                setPromptIdx(0);
-              }}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                partTab === p
-                  ? 'bg-[#24473B] text-white dark:bg-emerald-500 dark:text-slate-950'
-                  : 'text-[#616763] dark:text-slate-300'
-              }`}
-            >
-              {p}
-            </button>
-          ))}
         </div>
 
         <select
@@ -168,7 +206,7 @@ export function SpeakingView() {
             setCefrFilter(e.target.value as 'All' | CefrLevel);
             setPromptIdx(0);
           }}
-          className="glass-input px-3 py-1.5 rounded-xl text-xs"
+          className="glass-input px-3 py-1.5 rounded-xl text-xs self-start"
           aria-label="Filter speaking CEFR"
         >
           <option value="All">All levels</option>
@@ -180,133 +218,215 @@ export function SpeakingView() {
         </select>
       </div>
 
+      <div className="flex items-center gap-1 p-1 glass-control rounded-xl overflow-x-auto max-w-full w-fit">
+        {SPEAKING_TABS.map((p) => (
+          <button
+            key={p}
+            onClick={() => {
+              setPartTab(p);
+              setCefrFilter('All');
+              setPromptIdx(0);
+              setFollowup(null);
+            }}
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+              partTab === p ? 'bg-[#7C3AED] text-white' : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+
       <div className="grid lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 space-y-4">
-          <div className="glass-panel rounded-2xl p-6 space-y-3 bg-[#F5EFF7]/75 dark:bg-violet-950/25">
-            <div className="flex items-center justify-between text-xs text-[#616763] dark:text-slate-300">
-              <span className="font-mono font-medium text-[#5A3F69] dark:text-violet-300">
-                {activeItem.cefr} · {activeItem.part} · {activeItem.topic}
-              </span>
-              <button
-                onClick={() => setPromptIdx((i) => (i + 1) % Math.max(1, promptsForTab.length))}
-                className="text-[#24473B] dark:text-emerald-400 font-medium hover:underline cursor-pointer"
-              >
-                Next ({Math.min(promptIdx + 1, promptsForTab.length)}/{promptsForTab.length})
-              </button>
+        <div className="lg:col-span-7 space-y-5">
+          {/* Examiner Video-Style Card (Matching Reference Screenshot 6) */}
+          <div className="relative overflow-hidden rounded-2xl border border-[var(--glass-border-subtle)] bg-slate-900 aspect-[16/9]">
+            <img
+              src="/src/assets/images/ielts_speaking_examiner_1798468744875.jpg"
+              alt="IELTS Speaking Examiner seated in study room"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-top"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+            <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between text-[11px] font-mono text-white/90">
+              <span>{activeItem.cefr} · {activeItem.part} · {activeItem.topic}</span>
+              <span>{Math.min(promptIdx + 1, promptsForTab.length)}/{promptsForTab.length}</span>
             </div>
-            <p className="font-editorial text-2xl text-[#1E2320] dark:text-slate-100 leading-snug">
-              {activeItem.prompt}
-            </p>
-            {state.languageHint === 'en-bn' && (
-              <p className="text-xs font-bangla text-[#5A3F69] dark:text-violet-200 pt-1">
-                টিপস: {activeItem.tipBangla}
+            <div className="absolute bottom-4 left-4 right-4 space-y-1.5">
+              <p className="font-editorial text-xl sm:text-2xl text-white leading-snug text-balance">
+                {activeItem.prompt}
               </p>
-            )}
+              {state.languageHint === 'en-bn' && (
+                <p className="font-bangla text-xs text-sky-200">টিপস: {activeItem.tipBangla}</p>
+              )}
+            </div>
           </div>
 
+          {/* Live Waveform & Record Control Bar (Matching Reference Screenshot 6) */}
           <div className="glass-panel-strong rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <button
-                onClick={toggleRecording}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                  recording
-                    ? 'bg-[#B83A3A] text-white hover:bg-[#992C2C]'
-                    : 'bg-[#24473B] text-white hover:bg-[#1B372E] dark:bg-emerald-500 dark:text-slate-950'
-                }`}
-              >
-                {recording ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                {recording ? 'Stop recording' : 'Start voice capture'}
-              </button>
-              <span className="font-mono text-xs text-[#616763] dark:text-slate-400 tabular-nums">
-                {String(Math.floor(seconds / 60)).padStart(2, '0')}:
-                {String(seconds % 60).padStart(2, '0')}
+            <div className="flex items-center gap-4">
+              <span className="font-mono text-sm font-semibold tabular-nums text-rose-500 shrink-0">
+                {String(Math.floor(displaySec / 60)).padStart(2, '0')}:
+                {String(displaySec % 60).padStart(2, '0')}
               </span>
+              <div className="flex-1 flex items-center gap-0.5 h-10 overflow-hidden">
+                {Array.from({ length: 42 }).map((_, i) => {
+                  const h = recording
+                    ? 20 + Math.abs(Math.sin((i + waveTick) * 0.5)) * 78
+                    : 14 + (i % 4 === 0 ? 18 : 6);
+                  return (
+                    <div
+                      key={i}
+                      className="flex-1 rounded-full transition-all duration-150"
+                      style={{
+                        height: `${h}%`,
+                        backgroundColor: recording ? '#F43F5E' : 'rgba(148,163,184,0.35)',
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                <span>{recording ? 'Answering •' : 'Ready'}</span>
+                {partTab === 'Part 2' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrepSec(60);
+                      setPrepMode(prepMode === 'prep' ? 'idle' : 'prep');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg glass-control font-mono tabular-nums cursor-pointer"
+                  >
+                    <Timer className="w-3.5 h-3.5" />
+                    {prepMode === 'prep' ? `Prep ${prepSec}s` : '1m Prep Timer'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleRecording}
+                  className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                    recording
+                      ? 'bg-rose-500 hover:bg-rose-600 text-white'
+                      : 'bg-gradient-to-r from-rose-500 to-pink-500 hover:opacity-95 text-white'
+                  }`}
+                >
+                  {recording ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  {recording ? 'Stop' : 'Speak'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPromptIdx((i) => (i + 1) % Math.max(1, promptsForTab.length));
+                    setFollowup(null);
+                  }}
+                  className="inline-flex items-center gap-1 px-4 py-2.5 rounded-full glass-control text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+                >
+                  Next <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             <textarea
               value={transcript}
               onChange={(e) => setTranscript(e.target.value)}
-              rows={8}
-              placeholder="Your spoken transcript appears here — or type your response manually to test AI feedback…"
+              rows={5}
+              placeholder="Your live transcript appears here — or type your response to test AI Examiner follow-up & band feedback…"
               className="glass-input w-full resize-y rounded-xl p-3.5 text-sm leading-relaxed"
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[11.5px] text-[#616763] dark:text-slate-400 inline-flex items-center gap-1">
-                {recording ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
-                AI estimated band (transcript-based, not an official IELTS score)
-              </span>
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <button
+                type="button"
+                onClick={handleFollowUp}
+                disabled={followLoading || transcript.trim().length < 8}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl glass-control text-xs font-medium text-[var(--text-primary)] disabled:opacity-50 cursor-pointer"
+              >
+                {followLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare className="w-3.5 h-3.5" />}
+                Examiner Follow-Up
+              </button>
+              <button
+                type="button"
                 onClick={handleEvaluate}
                 disabled={loading || transcript.trim().length < 15}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#24473B] text-white text-xs font-medium hover:bg-[#1B372E] dark:bg-emerald-500 dark:text-slate-950 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-medium disabled:opacity-50 cursor-pointer"
               >
                 {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Evaluate speaking
+                Evaluate Turn
               </button>
             </div>
           </div>
 
+          {followup && (
+            <div className="glass-panel rounded-2xl p-5 space-y-2 border border-violet-500/30">
+              <p className="text-xs font-mono text-violet-500">Live Examiner Follow-Up</p>
+              <p className="text-xs text-[var(--text-secondary)] italic">“{followup.examinerReaction}”</p>
+              <p className="font-editorial text-lg text-[var(--text-primary)]">{followup.followUpQuestion}</p>
+              <p className="text-xs font-bangla text-emerald-700 dark:text-emerald-300">{followup.tipBangla}</p>
+            </div>
+          )}
+
           {error && (
-            <div className="p-3.5 rounded-xl bg-[#FDF2F2] dark:bg-rose-950/50 border border-[#F2CCCC] dark:border-rose-800/60 text-xs text-[#9B2C2C] dark:text-rose-200">
+            <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-200">
               {error}
             </div>
           )}
         </div>
 
+        {/* Evaluation Report Panel */}
         <div className="lg:col-span-5">
           {!result ? (
-            <div className="glass-panel rounded-2xl p-8 text-center text-sm text-[#616763] dark:text-slate-300">
-              Complete a speaking turn to receive AI estimated Fluency, Lexical, Grammar, and Pronunciation feedback plus an examiner follow-up question.
+            <div className="glass-panel rounded-2xl p-8 text-center text-sm text-[var(--text-muted)]">
+              Record or type a speaking response to see Fluency, Lexical, Grammar &amp; Pronunciation estimated scores plus a Band 8 sample response.
             </div>
           ) : (
             <div className="glass-panel-strong rounded-2xl p-6 space-y-5">
-              <div className="pb-4 border-b border-[var(--glass-border-subtle)]">
-                <p className="text-xs text-[#616763] dark:text-slate-400">AI Estimated Speaking Band</p>
-                <div className="font-editorial text-5xl text-[#1E2320] dark:text-slate-100 tabular-nums mt-0.5">
-                  {result.overallBand.toFixed(1)}
+              <div className="flex items-center justify-between pb-4 border-b border-[var(--glass-border-subtle)]">
+                <div>
+                  <p className="text-xs text-[var(--text-muted)]">AI Estimated Speaking Band</p>
+                  <div className="font-editorial text-5xl tabular-nums text-[var(--text-primary)] mt-0.5">
+                    {result.overallBand.toFixed(1)}
+                  </div>
                 </div>
+                <span className="text-[11px] text-[var(--text-muted)] text-right max-w-[140px]">
+                  Transcript-based estimate for practice
+                </span>
               </div>
 
               {state.languageHint === 'en-bn' && (
-                <p className="text-sm font-bangla text-[#1D3B31] dark:text-emerald-200 bg-[#EDF4F0]/75 dark:bg-emerald-500/15 p-3.5 rounded-xl leading-relaxed">
+                <p className="text-xs font-bangla text-emerald-800 dark:text-emerald-200 bg-emerald-500/10 p-3.5 rounded-xl leading-relaxed">
                   {result.summaryBangla}
                 </p>
               )}
 
               <div className="space-y-3">
                 {[
-                  { label: 'Fluency & Coherence', data: result.criteria.fluency, color: '#7B5B8A' },
-                  { label: 'Lexical Resource', data: result.criteria.lexical, color: '#3B6D59' },
-                  { label: 'Grammatical Range', data: result.criteria.grammar, color: '#A66E38' },
-                  { label: 'Pronunciation (estimated)', data: result.criteria.pronunciation, color: '#4A749C' },
+                  { label: 'Fluency & Coherence', data: result.criteria.fluency, color: '#A78BFA' },
+                  { label: 'Lexical Resource', data: result.criteria.lexical, color: '#10B981' },
+                  { label: 'Grammatical Range', data: result.criteria.grammar, color: '#F59E0B' },
+                  { label: 'Pronunciation (estimated)', data: result.criteria.pronunciation, color: '#38BDF8' },
                 ].map((c) => (
                   <div key={c.label} className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-[#1E2320] dark:text-slate-100">{c.label}</span>
-                      <span className="font-mono font-semibold tabular-nums text-[#1E2320] dark:text-slate-100">
-                        {c.data.score.toFixed(1)}
-                      </span>
+                      <span className="font-medium text-[var(--text-primary)]">{c.label}</span>
+                      <span className="font-mono font-semibold tabular-nums">{c.data.score.toFixed(1)}</span>
                     </div>
                     <div className="h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${(c.data.score / 9) * 100}%`, backgroundColor: c.color }}
-                      />
+                      <div className="h-full rounded-full" style={{ width: `${(c.data.score / 9) * 100}%`, backgroundColor: c.color }} />
                     </div>
-                    <p className="text-xs text-[#616763] dark:text-slate-400">{c.data.feedback}</p>
+                    <p className="text-xs text-[var(--text-muted)]">{c.data.feedback}</p>
                   </div>
                 ))}
               </div>
 
               <div className="pt-4 border-t border-[var(--glass-border-subtle)] space-y-2 text-xs">
-                <p className="font-semibold text-[#1E2320] dark:text-slate-100">Examiner follow-up</p>
-                <p className="text-[#3F4541] dark:text-slate-200">{result.followUpQuestion}</p>
-              </div>
-
-              <div className="pt-4 border-t border-[var(--glass-border-subtle)] space-y-2 text-xs">
-                <p className="font-semibold text-[#1E2320] dark:text-slate-100">Band 8 sample response</p>
-                <p className="text-[#3F4541] dark:text-slate-200 italic bg-white/60 dark:bg-white/[0.05] p-3 rounded-xl leading-relaxed">
+                <p className="font-semibold text-[var(--text-primary)]">Band 8 Sample Response</p>
+                <p className="text-[var(--text-secondary)] italic bg-black/[0.03] dark:bg-white/[0.04] p-3 rounded-xl leading-relaxed">
                   “{result.sampleBand8Response}”
                 </p>
               </div>

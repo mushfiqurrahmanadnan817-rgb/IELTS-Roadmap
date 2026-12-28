@@ -23,7 +23,8 @@ export type RouteId =
   | 'pronunciation'
   | 'phrasal-verbs'
   | 'idioms'
-  | 'model-answers';
+  | 'model-answers'
+  | 'test-bank';
 
 export type SkillKey = 'listening' | 'reading' | 'writing' | 'speaking';
 export type DifficultyLevel = 'Beginner' | 'Intermediate' | 'IELTS Level';

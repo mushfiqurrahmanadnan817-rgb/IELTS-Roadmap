@@ -28,6 +28,7 @@ import { PronunciationView } from './components/PronunciationView';
 import { PhrasalVerbsView } from './components/PhrasalVerbsView';
 import { IdiomsView } from './components/IdiomsView';
 import { ModelAnswersView } from './components/ModelAnswersView';
+import { TestBankHubView } from './components/TestBankHubView';
 
 function RouteSwitch() {
   const { route } = useStore();
@@ -82,6 +83,8 @@ function RouteSwitch() {
       return <IdiomsView />;
     case 'model-answers':
       return <ModelAnswersView />;
+    case 'test-bank':
+      return <TestBankHubView />;
     default:
       return <TodayView />;
   }
