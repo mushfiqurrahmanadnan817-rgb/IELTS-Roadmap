@@ -1,0 +1,232 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing onboarding registration fields and synced learner stats.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "accountId": { "type": "string", "pattern": "^IR-[A-Z0-9]{6}$", "maxLength": 16 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "mobileNumber": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "institution": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "onboardingComplete": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "targetBand": { "type": "number" },
+        "streakDays": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "languageHint": { "type": "string", "enum": ["en-bn", "en"] },
+        "diagnosticComplete": { "type": "integer" },
+        "proficiencyLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2", "C1", "C2"] },
+        "skillBands": { "type": "object" },
+        "bandHistory": { "type": "object" },
+        "activeStudyDays": { "type": "array" },
+        "completedReadingIds": { "type": "array" },
+        "completedListeningIds": { "type": "array" },
+        "completedGrammarIds": { "type": "array" },
+        "roadmapHeadline": { "type": "string", "maxLength": 260 },
+        "roadmapAdviceBangla": { "type": "string", "maxLength": 800 },
+        "roadmapTasks": { "type": "array" },
+        "lastBookId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "accountId", "fullName", "mobileNumber", "email", "institution", "onboardingComplete", "status"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII leaderboard ranking snapshot.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "initials": { "type": "string", "maxLength": 4 },
+        "overallBand": { "type": "number" },
+        "xp": { "type": "integer" },
+        "streakDays": { "type": "integer" }
+      },
+      "required": ["uid", "displayName", "initials", "overallBand", "xp", "streakDays"]
+    },
+    "MockTest": {
+      "title": "MockTest",
+      "description": "Published or draft mock test metadata and question prompts (answer keys stored separately).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "module": { "type": "string", "enum": ["listening", "reading", "writing", "speaking", "full"] },
+        "level": { "type": "string", "enum": ["Beginner", "Intermediate", "IELTS Level"] },
+        "durationMin": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 600 },
+        "passage": { "type": "string", "maxLength": 20000 },
+        "transcript": { "type": "string", "maxLength": 20000 },
+        "questions": { "type": "array" },
+        "attemptsCount": { "type": "integer" }
+      },
+      "required": ["title", "module", "level", "durationMin", "published", "questions"]
+    },
+    "MockAnswerKey": {
+      "title": "MockAnswerKey",
+      "description": "Protected official answer key readable only by admins or users who have submitted the test.",
+      "type": "object",
+      "properties": {
+        "testId": { "type": "string", "maxLength": 128 },
+        "answers": { "type": "object" },
+        "explanations": { "type": "object" }
+      },
+      "required": ["testId", "answers"]
+    },
+    "MockAttempt": {
+      "title": "MockAttempt",
+      "description": "User-scoped mock exam attempt with auto-saved answers and post-submit result analysis.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "testId": { "type": "string", "maxLength": 128 },
+        "testTitle": { "type": "string", "maxLength": 160 },
+        "module": { "type": "string", "maxLength": 32 },
+        "level": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["in_progress", "submitted"] },
+        "answers": { "type": "object" },
+        "totalQuestions": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "incorrectCount": { "type": "integer" },
+        "percentage": { "type": "number" },
+        "estimatedBand": { "type": "number" },
+        "sectionBreakdown": { "type": "object" },
+        "weakAreas": { "type": "array" }
+      },
+      "required": ["userId", "testId", "testTitle", "module", "status"]
+    },
+    "DigitalBook": {
+      "title": "DigitalBook",
+      "description": "Structured A1-C2 English learning book or study material managed by admins.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 180 },
+        "author": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["book", "pdf", "article", "listening", "reading", "vocab", "note"] },
+        "collection": { "type": "string", "maxLength": 80 },
+        "cefr": { "type": "string", "enum": ["A1", "A2", "B1", "B2", "C1", "C2"] },
+        "genre": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "summaryBangla": { "type": "string", "maxLength": 1200 },
+        "pdfUrl": { "type": "string", "maxLength": 1000 },
+        "coverImage": { "type": "string", "maxLength": 1000 },
+        "published": { "type": "boolean" },
+        "chapters": { "type": "array" },
+        "viewsCount": { "type": "integer" }
+      },
+      "required": ["title", "author", "category", "cefr", "published"]
+    },
+    "SavedWord": {
+      "title": "SavedWord",
+      "description": "User's permanently saved English-to-Bengali dictionary entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "word": { "type": "string", "maxLength": 120 },
+        "bangla": { "type": "string", "maxLength": 400 },
+        "definition": { "type": "string", "maxLength": 1000 },
+        "pos": { "type": "string", "maxLength": 60 },
+        "ipa": { "type": "string", "maxLength": 80 },
+        "example": { "type": "string", "maxLength": 600 },
+        "exampleBangla": { "type": "string", "maxLength": 600 },
+        "synonyms": { "type": "array" },
+        "antonyms": { "type": "array" },
+        "collocations": { "type": "array" }
+      },
+      "required": ["userId", "word", "bangla"]
+    },
+    "Highlight": {
+      "title": "Highlight",
+      "description": "User-saved word or sentence highlight inside a digital book.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 180 },
+        "chapterIdx": { "type": "integer" },
+        "sentenceIdx": { "type": "integer" },
+        "color": { "type": "string", "enum": ["amber", "sage", "sky"] },
+        "text": { "type": "string", "maxLength": 1500 },
+        "bn": { "type": "string", "maxLength": 1500 }
+      },
+      "required": ["userId", "bookId", "text", "color"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Saved bookmark for a book page, word, or study resource.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["page", "word", "material"] },
+        "refId": { "type": "string", "maxLength": 160 },
+        "title": { "type": "string", "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["userId", "kind", "refId", "title"]
+    },
+    "ReadingProgress": {
+      "title": "ReadingProgress",
+      "description": "Last-read chapter/page and percentage progress per book.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 180 },
+        "lastChapterIdx": { "type": "integer" },
+        "percent": { "type": "number" }
+      },
+      "required": ["userId", "bookId", "lastChapterIdx", "percent"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Global announcement or targeted user notification.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "targetType": { "type": "string", "enum": ["all", "user", "material"] },
+        "targetUserId": { "type": "string", "maxLength": 128 },
+        "linkRoute": { "type": "string", "maxLength": 60 },
+        "read": { "type": "boolean" }
+      },
+      "required": ["title", "message", "targetType"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global configuration including custom Bornomala Bengali font URL.",
+      "type": "object",
+      "properties": {
+        "bornomalaFontUrl": { "type": "string", "maxLength": 1000 },
+        "platformTagline": { "type": "string", "maxLength": 200 }
+      }
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": { "schema": "UserProfile", "description": "Admin role directory" },
+    "/users/{userId}": { "schema": "UserProfile", "description": "Private owner/admin-only user profiles" },
+    "/users/{userId}/mockAttempts/{attemptId}": { "schema": "MockAttempt", "description": "User mock test attempts and history" },
+    "/users/{userId}/submittedTests/{testId}": { "schema": "MockAttempt", "description": "Marker proving user submitted a test to unlock answer key" },
+    "/users/{userId}/savedVocabulary/{wordId}": { "schema": "SavedWord", "description": "User saved dictionary vocabulary" },
+    "/users/{userId}/highlights/{highlightId}": { "schema": "Highlight", "description": "User book highlights" },
+    "/users/{userId}/bookmarks/{bookmarkId}": { "schema": "Bookmark", "description": "User bookmarks" },
+    "/users/{userId}/readingProgress/{bookId}": { "schema": "ReadingProgress", "description": "User reading progress per book" },
+    "/users/{userId}/mistakes/{mistakeId}": { "schema": "UserProfile", "description": "User mistakes & repairs log" },
+    "/users/{userId}/submissions/{submissionId}": { "schema": "UserProfile", "description": "User writing and speaking AI submissions" },
+    "/users/{userId}/homework/{taskId}": { "schema": "UserProfile", "description": "User homework checklist items" },
+    "/users/{userId}/notifications/{notifId}": { "schema": "Notification", "description": "User-targeted notifications & read state" },
+    "/leaderboard/{userId}": { "schema": "LeaderboardEntry", "description": "Public non-PII leaderboard entries" },
+    "/books/{bookId}": { "schema": "DigitalBook", "description": "A1-C2 digital books and learning materials" },
+    "/mockTests/{testId}": { "schema": "MockTest", "description": "Published mock tests without answer keys" },
+    "/mockAnswerKeys/{testId}": { "schema": "MockAnswerKey", "description": "Protected official answer keys" },
+    "/announcements/{notifId}": { "schema": "Notification", "description": "Broadcast notifications for all users" },
+    "/communityPosts/{postId}": { "schema": "UserProfile", "description": "Roadmap Circle community posts" },
+    "/speakingRooms/{roomId}": { "schema": "UserProfile", "description": "Peer speaking rooms" },
+    "/dictionaryCache/{wordKey}": { "schema": "SavedWord", "description": "Shared English-to-Bengali dictionary lookup cache" },
+    "/appSettings/{settingId}": { "schema": "AppSettings", "description": "Global platform configuration including Bornomala font URL" }
+  }
+}

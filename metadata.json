@@ -1,0 +1,6 @@
+{
+  "name": "IELTS Roadmap",
+  "description": "Personalized IELTS preparation workspace with leveled mock tests, AI writing and speaking evaluation, Bangla-assisted reading library, vocabulary tracker, grammar drills, mistakes repair log, and community speaking rooms.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

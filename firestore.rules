@@ -1,0 +1,352 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'mushfiqurrahmanadnan817@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isSmallString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.accountId is string && data.accountId.size() <= 20
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.mobileNumber is string && data.mobileNumber.size() <= 32
+        && data.email is string && data.email.size() <= 160
+        && data.institution is string && data.institution.size() <= 180
+        && data.onboardingComplete is bool
+        && data.status in ['active', 'suspended']
+        && (!('targetBand' in data) || (data.targetBand is number && data.targetBand >= 4 && data.targetBand <= 9))
+        && (!('xp' in data) || (data.xp is int && data.xp >= 0 && data.xp <= 10000000))
+        && (!('streakDays' in data) || (data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000))
+        && (!('roadmapHeadline' in data) || isSmallString(data.roadmapHeadline, 300))
+        && (!('roadmapAdviceBangla' in data) || isSmallString(data.roadmapAdviceBangla, 1200))
+        && (!('activeStudyDays' in data) || (data.activeStudyDays is list && data.activeStudyDays.size() <= 366))
+        && (!('completedReadingIds' in data) || (data.completedReadingIds is list && data.completedReadingIds.size() <= 500))
+        && (!('completedListeningIds' in data) || (data.completedListeningIds is list && data.completedListeningIds.size() <= 500))
+        && (!('completedGrammarIds' in data) || (data.completedGrammarIds is list && data.completedGrammarIds.size() <= 500));
+    }
+
+    function isValidLeaderboard(data, userId) {
+      return data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4
+        && data.overallBand is number && data.overallBand >= 0 && data.overallBand <= 9
+        && data.xp is int && data.xp >= 0 && data.xp <= 10000000
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000
+        && data.keys().hasOnly(['uid', 'displayName', 'initials', 'overallBand', 'xp', 'streakDays', 'updatedAt']);
+    }
+
+    function isValidMockAttempt(data, userId) {
+      return data.userId == userId
+        && data.testId is string && data.testId.size() <= 128
+        && data.testTitle is string && data.testTitle.size() <= 180
+        && data.module is string && data.module.size() <= 40
+        && data.status in ['in_progress', 'submitted'];
+    }
+
+    function isValidBook(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.author is string && data.author.size() <= 120
+        && data.category in ['book', 'pdf', 'article', 'listening', 'reading', 'vocab', 'note']
+        && data.cefr in ['A1', 'A2', 'B1', 'B2', 'B2+', 'C1', 'C2']
+        && data.published is bool;
+    }
+
+    function isValidQuestionItem(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.module in ['reading', 'listening', 'writing', 'speaking', 'grammar', 'vocabulary']
+        && data.cefr in ['A1', 'A2', 'B1', 'B2', 'B2+', 'C1', 'C2']
+        && data.prompt is string && data.prompt.size() <= 2000
+        && data.published is bool;
+    }
+
+    function isValidModelAnswer(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.cefr in ['A1', 'A2', 'B1', 'B2', 'B2+', 'C1', 'C2']
+        && data.response is string && data.response.size() <= 10000
+        && data.published is bool;
+    }
+
+    function isValidNotification(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+        && data.targetType in ['all', 'user', 'material'];
+    }
+
+    // --- Admin Role Directory ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // --- Global App Settings (Bornomala font URL, tagline) ---
+    match /appSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create, update, delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // --- Users (PII isolated to owner or admin) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && !('role' in request.resource.data)
+        && !('isAdmin' in request.resource.data);
+      allow update: if isValidId(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && (
+          isAdmin() || (
+            isOwner(userId)
+            && request.resource.data.uid == resource.data.uid
+            && request.resource.data.accountId == resource.data.accountId
+            && request.resource.data.status == resource.data.status
+            && !('role' in request.resource.data)
+            && !('isAdmin' in request.resource.data)
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // Subcollections scoped strictly to owner or admin
+      match /mockAttempts/{attemptId} {
+        allow get: if isValidId(userId) && isValidId(attemptId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(attemptId) && isOwner(userId)
+          && isValidMockAttempt(request.resource.data, userId);
+        allow update: if isValidId(userId) && isValidId(attemptId)
+          && isValidMockAttempt(request.resource.data, userId)
+          && (isAdmin() || (isOwner(userId) && resource.data.status != 'submitted'));
+        allow delete: if isAdmin() && isValidId(attemptId);
+      }
+
+      match /submittedTests/{testId} {
+        allow get: if isValidId(userId) && isValidId(testId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(testId) && isOwner(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.testId == testId;
+        allow update, delete: if isAdmin();
+      }
+
+      match /savedVocabulary/{wordId} {
+        allow get: if isValidId(userId) && isValidId(wordId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId) && isValidId(wordId) && isOwner(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.word is string && request.resource.data.word.size() <= 120;
+        allow delete: if isValidId(userId) && isValidId(wordId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /highlights/{highlightId} {
+        allow get: if isValidId(userId) && isValidId(highlightId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId) && isValidId(highlightId) && isOwner(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.text is string && request.resource.data.text.size() <= 2000;
+        allow delete: if isValidId(userId) && isValidId(highlightId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /bookmarks/{bookmarkId} {
+        allow get: if isValidId(userId) && isValidId(bookmarkId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.title is string && request.resource.data.title.size() <= 200;
+        allow delete: if isValidId(userId) && isValidId(bookmarkId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /readingProgress/{bookId} {
+        allow get: if isValidId(userId) && isValidId(bookId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId) && isValidId(bookId) && isOwner(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.bookId == bookId;
+        allow delete: if isValidId(userId) && isValidId(bookId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /mistakes/{mistakeId} {
+        allow get: if isValidId(userId) && isValidId(mistakeId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId) && isValidId(mistakeId) && isOwner(userId)
+          && request.resource.data.userId == userId;
+        allow delete: if isValidId(userId) && isValidId(mistakeId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /submissions/{submissionId} {
+        allow get: if isValidId(userId) && isValidId(submissionId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId) && isValidId(submissionId) && isOwner(userId)
+          && request.resource.data.userId == userId;
+        allow delete: if isAdmin();
+      }
+
+      match /homework/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId) && isValidId(taskId) && isOwner(userId)
+          && request.resource.data.userId == userId;
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /practiceHistory/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId) && isValidId(logId) && isOwner(userId)
+          && request.resource.data.userId == userId
+          && request.resource.data.module in ['reading', 'listening', 'writing', 'speaking', 'grammar', 'vocabulary']
+          && request.resource.data.track in ['track-a', 'track-b']
+          && request.resource.data.totalQuestions is int && request.resource.data.totalQuestions >= 0 && request.resource.data.totalQuestions <= 200
+          && request.resource.data.correctCount is int && request.resource.data.correctCount >= 0 && request.resource.data.correctCount <= 200
+          && request.resource.data.durationSec is int && request.resource.data.durationSec >= 0 && request.resource.data.durationSec <= 86400;
+        allow delete: if isAdmin() && isValidId(logId);
+      }
+
+      match /notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isAdmin() && isValidId(notifId) && isValidNotification(request.resource.data);
+        allow update: if isValidId(userId) && isValidId(notifId) && (
+          isAdmin() || (
+            isOwner(userId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          )
+        );
+        allow delete: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // --- Public Leaderboard (non-PII only) ---
+    match /leaderboard/{userId} {
+      allow get: if isVerified() && isValidId(userId);
+      allow list: if isVerified() && resource.data.xp is int;
+      allow create, update: if isValidId(userId) && isOwner(userId)
+        && isValidLeaderboard(request.resource.data, userId);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- Digital Books & Learning Materials ---
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && (isAdmin() || (isVerified() && resource.data.published == true));
+      allow list: if isAdmin() || (isVerified() && resource.data.published == true);
+      allow create: if isAdmin() && isValidId(bookId) && isValidBook(request.resource.data);
+      allow update: if isValidId(bookId) && (
+        (isAdmin() && isValidBook(request.resource.data)) ||
+        (isVerified() && resource.data.published == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount'])
+          && request.resource.data.viewsCount is int)
+      );
+      allow delete: if isAdmin() && isValidId(bookId);
+    }
+
+    // --- Mock Tests (questions only, no answer keys) ---
+    match /mockTests/{testId} {
+      allow get: if isValidId(testId) && (isAdmin() || (isVerified() && resource.data.published == true));
+      allow list: if isAdmin() || (isVerified() && resource.data.published == true);
+      allow create, update: if isAdmin() && isValidId(testId)
+        && request.resource.data.title is string && request.resource.data.title.size() <= 180
+        && request.resource.data.published is bool;
+      allow delete: if isAdmin() && isValidId(testId);
+    }
+
+    // --- Protected Answer Keys (admin or after learner submits test) ---
+    match /mockAnswerKeys/{testId} {
+      allow get: if isValidId(testId) && (
+        isAdmin() || (
+          isVerified() && exists(/databases/$(database)/documents/users/$(request.auth.uid)/submittedTests/$(testId))
+        )
+      );
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(testId);
+    }
+
+    // --- Global Announcements ---
+    match /announcements/{notifId} {
+      allow get: if isVerified() && isValidId(notifId);
+      allow list: if isVerified() && resource.data.targetType == 'all';
+      allow create, update, delete: if isAdmin() && isValidId(notifId) && isValidNotification(request.resource.data);
+    }
+
+    // --- Shared Community Posts & Speaking Rooms ---
+    match /communityPosts/{postId} {
+      allow get: if isVerified() && isValidId(postId);
+      allow list: if isVerified() && resource.data.authorId is string;
+      allow create: if isVerified() && isValidId(postId)
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.body is string && request.resource.data.body.size() <= 2000;
+      allow update: if isVerified() && isValidId(postId);
+      allow delete: if isValidId(postId) && (isAdmin() || (isVerified() && resource.data.authorId == request.auth.uid));
+    }
+
+    match /speakingRooms/{roomId} {
+      allow get: if isVerified() && isValidId(roomId);
+      allow list: if isVerified() && resource.data.title is string;
+      allow create: if isVerified() && isValidId(roomId)
+        && request.resource.data.hostId == request.auth.uid
+        && request.resource.data.title is string && request.resource.data.title.size() <= 160;
+      allow update: if isVerified() && isValidId(roomId);
+      allow delete: if isValidId(roomId) && (isAdmin() || (isVerified() && resource.data.hostId == request.auth.uid));
+    }
+
+    // --- Scalable Question Bank CMS (Admin curated, verified learners read published) ---
+    match /questionBank/{itemId} {
+      allow get: if isValidId(itemId) && (isAdmin() || (isVerified() && resource.data.published == true));
+      allow list: if isAdmin() || (isVerified() && resource.data.published == true);
+      allow create, update: if isAdmin() && isValidId(itemId) && isValidQuestionItem(request.resource.data);
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // --- Band 8.5–9.0 Model Answer & Explanation Library ---
+    match /modelAnswers/{itemId} {
+      allow get: if isValidId(itemId) && (isAdmin() || (isVerified() && resource.data.published == true));
+      allow list: if isAdmin() || (isVerified() && resource.data.published == true);
+      allow create, update: if isAdmin() && isValidId(itemId) && isValidModelAnswer(request.resource.data);
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // --- Shared Dictionary Cache ---
+    match /dictionaryCache/{wordKey} {
+      allow get: if isVerified() && isValidId(wordKey);
+      allow list: if false;
+      allow create, update: if isVerified() && isValidId(wordKey)
+        && request.resource.data.word is string && request.resource.data.word.size() <= 120
+        && request.resource.data.bangla is string && request.resource.data.bangla.size() <= 500;
+      allow delete: if isAdmin() && isValidId(wordKey);
+    }
+  }
+}
